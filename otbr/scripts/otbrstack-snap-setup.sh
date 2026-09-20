@@ -229,7 +229,11 @@ ensure_kernel_modules() {
         printf '%s\n' "${modules[@]}" | sudo tee "$conf" > /dev/null
     fi
 
-    [[ "$loaded" -eq 1 ]] && sleep 1
+    # if/then, not '[[ ]] && sleep': with every module already loaded the && list
+    # returns 1 as the function's last command and set -e aborts the whole run.
+    if [[ "$loaded" -eq 1 ]]; then
+        sleep 1
+    fi
 }
 
 # ---------------------------------------------------------------------------
