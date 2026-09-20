@@ -302,7 +302,7 @@ iotstack otbr snap start
 | `snap start` | Install/configure the snap, apply the ufw rules, start it |
 | `snap stop` | Gracefully leave the Thread network and stop the snap |
 | `snap restart` | `stop`, then `start` |
-| `snap purge` | `stop`, then remove the OTBR ufw rules (the peers file is kept) |
+| `snap purge` | `stop`, then remove the snap and its data, then the OTBR ufw rules (the peers file is kept) |
 | `snap ufw [apply\|purge\|list\|add\|remove]` | Ensure the `wpan0` ufw rules / manage the allowed peers |
 | `snap info` | Show `snap info openthread-border-router` |
 
@@ -361,10 +361,14 @@ starts again on the next reboot.
 iotstack otbr snap purge
 ```
 
-`snap stop`, then removes the OTBR ufw rules (the tagged `wpan0` rules and the
-ICMPv6 block in `/etc/ufw/before6.rules`). `~/.iotstack/otbr/thread-peers.conf` is
-kept, so `iotstack otbr snap start` (or `snap ufw`) rebuilds the same policy. If
-`stop` fails, the rules are left in place.
+Runs `snap stop` (graceful Thread detach), then `sudo snap remove --purge
+openthread-border-router` (the snap and its data, with no snapshot kept -- a plain
+`snap remove` saves one), removes the `otbr-agent` systemd drop-in that `start`
+installed, and finally the OTBR ufw rules (the tagged `wpan0` rules and the ICMPv6
+block in `/etc/ufw/before6.rules`). `~/.iotstack/otbr/thread-peers.conf`, the udev
+rule, the module list and the `chip-tool` snap are kept, so `iotstack otbr snap start`
+reinstalls everything and rebuilds the same policy. Each step runs only if the
+previous one succeeded, so the ufw rules outlive a snap that failed to uninstall.
 
 ---
 
@@ -427,6 +431,7 @@ scripts/
   otbrstack-snap-setup.sh     # Bare-metal snap provisioner (called by iotstack otbr snap start)
   otbrstack-docker-setup.sh   # Bare-metal Docker provisioner (called by iotstack otbr docker)
   otbrstack-snap-stop.sh      # Graceful snap stop (called by iotstack otbr snap stop)
+  otbrstack-snap-remove.sh    # snap remove --purge + systemd drop-in (called by iotstack otbr snap purge)
   otbrstack-snap-firewall.sh  # wpan0 ufw rules + peers (called by iotstack otbr snap ufw)
   otbrstack-list.sh           # Running OTBR instances on this host (called by iotstack otbr list)
   commission.sh               # Standalone dev tool: commission a Thread network over SSH

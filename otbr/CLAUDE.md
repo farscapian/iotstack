@@ -178,8 +178,9 @@ versions added (`route allow in|out on wpan0`, `allow in on wpan0`,
 `allow 5353/udp`, the blanket ICMPv6 block), then rebuilds. Hostnames are
 re-resolved on each apply. The `home-assistant` peer also gets the host from
 pass `ha_url` (`THREAD_HA_HOST`). `snap ufw` and `snap purge` skip the HA Thread
-dataset check. `purge` (= `snap stop`, then `ufw purge`) removes the tagged rules and the
-ICMPv6 block but keeps `thread-peers.conf`. The mesh is IPv6: an IPv4-only peer never matches Thread traffic.
+dataset check. `purge` = `snap stop`, then `otbrstack-snap-remove.sh` (`snap remove --purge`, so no
+snapshot, plus the `otbr-agent` systemd drop-in), then `ufw purge` (tagged rules + the
+ICMPv6 block); it keeps `thread-peers.conf`. The mesh is IPv6: an IPv4-only peer never matches Thread traffic.
 
 `deny in on wpan0` also blocks Thread devices reaching services on this host
 (e.g. SRP registrations to otbr-agent); if that is ever needed, add an explicit

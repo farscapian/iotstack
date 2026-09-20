@@ -214,7 +214,8 @@ Commands:
   start     Install/configure the OTBR snap, apply the ufw rules, and start it
   stop      Gracefully leave the Thread network and stop the snap
   restart   stop, then start
-  purge     stop, then remove the OTBR ufw rules (peers file is kept)
+  purge     stop, then remove the snap and its data (snap remove --purge)
+            and the OTBR ufw rules (peers file is kept)
   ufw [apply|purge|list|add <name> <addr>...|remove <name> [addr...]]
             Ensure the ufw rules for the Thread interface (wpan0) are in place
             (also done by start), or manage the peers allowed to reach it
@@ -223,14 +224,15 @@ Commands:
 EOF
 }
 
-# Runs one snap script (start|stop|ufw) with its output logged to snap.log.
-# Usage: _otbr_snap_run <start|stop|ufw> [script args...]
+# Runs one snap script (start|stop|remove|ufw) with its output logged to snap.log.
+# Usage: _otbr_snap_run <start|stop|remove|ufw> [script args...]
 _otbr_snap_run() {
     local _sub="$1" _script _banner _otbr_log
     shift
     case "$_sub" in
         start) _script="otbrstack-snap-setup.sh"; _banner="Snap bare-metal provisioner" ;;
         stop)  _script="otbrstack-snap-stop.sh";  _banner="Snap graceful stop (leave Thread network)" ;;
+        remove) _script="otbrstack-snap-remove.sh"; _banner="Snap removal (snap remove --purge)" ;;
         ufw)   _script="otbrstack-snap-firewall.sh"; _banner="Snap Thread firewall (ufw)" ;;
         *)     echo "[otbr] internal error: unknown snap step '$_sub'" >&2; return 2 ;;
     esac
@@ -484,8 +486,11 @@ cmd_otbr_dispatch() {
                     return $?
                     ;;
                 purge)
-                    # stop first so the mesh is never left running without its firewall
+                    # Stop first (graceful Thread detach); each later step is skipped
+                    # if one fails, so the ufw rules outlive a snap that is still
+                    # installed.
                     _otbr_snap_run stop || return $?
+                    _otbr_snap_run remove || return $?
                     _otbr_snap_run ufw purge
                     return $?
                     ;;

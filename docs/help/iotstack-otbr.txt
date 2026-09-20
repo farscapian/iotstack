@@ -18,7 +18,8 @@ Commands:
                       start    install/configure/start the snap (+ ufw rules)
                       stop     gracefully leave the Thread network and stop it
                       restart  stop, then start
-                      purge    stop, then remove the OTBR ufw rules
+                      purge    stop, then remove the snap + its data and the
+                               OTBR ufw rules
                       ufw      ensure the wpan0 ufw rules / manage allowed peers
                                [apply|purge|list|add|remove]
                       info     show 'snap info openthread-border-router'
