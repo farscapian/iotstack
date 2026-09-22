@@ -8,6 +8,9 @@ With iotstack, you can:
 - Extend your smart home with Bluetooth connectivity, Thread mesh networking, presence detection, and more
 - Leverage infrastructure like Thread Routers for multi-device coordination
 
+
+> WARNING: As with all software, you should only run this if you trust the code. If you do run this, you should consider running it within a closed environment. Use only for testing and evaluation -- not for production systems. This software is a proof-of-concept, and any iotstack instantiations should be considered for testing only. But do what you want.
+
 ## Your Smart Home Projects
 
 ### BLE Proxy
