@@ -7082,6 +7082,18 @@ main() {
   local _bare_update=0
   [[ "$command" == "update" && $# -eq 1 ]] && _bare_update=1
 
+  # Reject an unknown command before any secrets/WiFi prompting below -- a
+  # typo (e.g. 'iotstack list') must fail fast with "Unknown command", not
+  # walk the user through HA/Thread/WiFi setup first.
+  case "$command" in
+    update|verify|verify-flash|reassign|ota-bootstrap|devices|roles|secret| \
+    device|rotate-secrets|flash|logs|set-boot|restart|matter|otbr|commission| \
+    clean|ps|kill|tests|query|help) ;;
+    *)
+      err "Unknown command: $command. Try 'iotstack help'"
+      ;;
+  esac
+
   # Every invocation checks ha_url/ha_token and the rest of this environment's
   # common/ secrets for existence and non-placeholder values, prompting to
   # fill in anything missing. Read-only/informational commands are exempt so
