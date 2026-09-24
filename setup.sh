@@ -42,6 +42,16 @@ ok()   { echo -e "${GRN}[OK]${RST} $*"; }
 warn() { echo -e "${YLW}[WARN]${RST} $*"; }
 dim()  { echo -e "${YLW}$*${RST}"; }
 
+# confirm_install PROMPT
+# Explicit opt-in gate for every install. Returns 0 only when the user types
+# y/yes; empty input, anything else, or no stdin (EOF / non-interactive) all
+# count as "no". Nothing is ever installed by default.
+confirm_install() {
+  local reply
+  read -r -p "$1 (y/N) " reply || { echo; return 1; }
+  [[ $reply =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
 # ensure_group_member GROUP REASON
 # The ONLY place iotstack changes group membership. Every other script must
 # only check membership and tell the user to run ./setup.sh -- never call
@@ -110,70 +120,86 @@ if command -v avahi-browse &>/dev/null; then
   ok "avahi-browse is already installed"
 else
   warn "avahi-browse not found (required for iotstack device discovery)"
-  if command -v apt &>/dev/null; then
-    echo "Installing avahi-utils..."
+  if ! command -v apt &>/dev/null; then
+    err "Could not install avahi-utils automatically. Please install manually:\n  Ubuntu/Debian: sudo apt install avahi-utils"
+  elif confirm_install "Install avahi-utils via apt?"; then
     sudo apt update && sudo apt install -y avahi-utils
     ok "Installed avahi-utils"
   else
-    err "Could not install avahi-utils automatically. Please install manually:\n  Ubuntu/Debian: sudo apt install avahi-utils"
+    warn "Skipping avahi-utils -- device discovery will find nothing until it is installed:"
+    echo "  sudo apt install avahi-utils"
   fi
 fi
 
 # -- ESPHome Installation ---------------------------------------------------
 echo
 echo "========================================================"
-echo "Installing ESPHome"
+echo "ESPHome"
 echo "========================================================"
 echo
-
-if ! command -v python3 &>/dev/null; then
-  err "python3 is required to install esphome"
-fi
 
 ESPHOME_HOME="${HOME}/.local/esphome"
 ESPHOME_VENV="${ESPHOME_HOME}/venv"
 ESPHOME_BIN="${ESPHOME_VENV}/bin/esphome"
 
-if [[ ! -x "${ESPHOME_VENV}/bin/python3" ]]; then
-  # python3 -m venv exits non-zero (under set -e, kills the script) when
-  # ensurepip fails, even though it still creates bin/python3. Don't let
-  # that failure escape here -- the pip check below detects and recovers.
-  python3 -m venv "$ESPHOME_VENV" || true
-  ok "Created esphome virtualenv: $ESPHOME_VENV"
-fi
-
-# python3 -m venv can produce a venv with no pip if the distro's venv
-# package (e.g. python3.14-venv) isn't installed. Detect and fix that.
-if [[ ! -x "${ESPHOME_VENV}/bin/pip" ]]; then
-  warn "esphome venv is missing pip -- ensurepip was unavailable"
-  PY_VENV_PKG="python$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')-venv"
-  if command -v apt &>/dev/null; then
-    echo "Installing ${PY_VENV_PKG}..."
-    sudo apt update && sudo apt install -y "$PY_VENV_PKG"
-    rm -rf "$ESPHOME_VENV"
-    python3 -m venv "$ESPHOME_VENV"
-    ok "Recreated esphome virtualenv: $ESPHOME_VENV"
+install_esphome() {
+  if ! command -v python3 &>/dev/null; then
+    err "python3 is required to install esphome"
   fi
+
+  if [[ ! -x "${ESPHOME_VENV}/bin/python3" ]]; then
+    # python3 -m venv exits non-zero (under set -e, kills the script) when
+    # ensurepip fails, even though it still creates bin/python3. Don't let
+    # that failure escape here -- the pip check below detects and recovers.
+    python3 -m venv "$ESPHOME_VENV" || true
+    ok "Created esphome virtualenv: $ESPHOME_VENV"
+  fi
+
+  # python3 -m venv can produce a venv with no pip if the distro's venv
+  # package (e.g. python3.14-venv) isn't installed. Detect and fix that.
   if [[ ! -x "${ESPHOME_VENV}/bin/pip" ]]; then
-    err "esphome venv has no pip. Install manually: sudo apt install ${PY_VENV_PKG}"
+    warn "esphome venv is missing pip -- ensurepip was unavailable"
+    local py_venv_pkg
+    py_venv_pkg="python$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')-venv"
+    if command -v apt &>/dev/null && confirm_install "Install ${py_venv_pkg} via apt?"; then
+      sudo apt update && sudo apt install -y "$py_venv_pkg"
+      rm -rf "$ESPHOME_VENV"
+      python3 -m venv "$ESPHOME_VENV"
+      ok "Recreated esphome virtualenv: $ESPHOME_VENV"
+    fi
+    if [[ ! -x "${ESPHOME_VENV}/bin/pip" ]]; then
+      err "esphome venv has no pip. Install manually: sudo apt install ${py_venv_pkg}"
+    fi
   fi
+
+  "${ESPHOME_VENV}/bin/pip" install --upgrade pip >/dev/null
+  "${ESPHOME_VENV}/bin/pip" install --upgrade esphome
+
+  local esphome_version
+  esphome_version=$("$ESPHOME_BIN" version 2>/dev/null | head -1 || echo "unknown")
+  ok "Installed esphome: ${esphome_version}"
+
+  # esp-idf-nvs-partition-gen: standalone PyPI package (not part of the esphome
+  # dependency tree). write-nvs-secrets.sh needs it to build the NVS partition
+  # it writes to devices over USB. Installed here, into the same venv esptool
+  # already lives in, so NVS writes work without ever needing the separate
+  # ESP-IDF toolchain download (idf_tools.py, python_env under ~/.espressif) --
+  # that download only happens on a real (non-cached) ESP-IDF compile and
+  # requires its own internet access at that time.
+  "${ESPHOME_VENV}/bin/pip" install --upgrade esp-idf-nvs-partition-gen >/dev/null
+  ok "Installed esp-idf-nvs-partition-gen (for offline NVS partition writes)"
+}
+
+if [[ -x "$ESPHOME_BIN" ]]; then
+  _esphome_prompt="ESPHome is already installed. Upgrade it (pip, in ${ESPHOME_VENV})?"
+else
+  _esphome_prompt="Install ESPHome (pip, into ${ESPHOME_VENV})?"
 fi
-
-"${ESPHOME_VENV}/bin/pip" install --upgrade pip >/dev/null
-"${ESPHOME_VENV}/bin/pip" install --upgrade esphome
-
-ESPHOME_VERSION=$("$ESPHOME_BIN" version 2>/dev/null | head -1 || echo "unknown")
-ok "Installed esphome: ${ESPHOME_VERSION}"
-
-# esp-idf-nvs-partition-gen: standalone PyPI package (not part of the esphome
-# dependency tree). write-nvs-secrets.sh needs it to build the NVS partition
-# it writes to devices over USB. Installed here, into the same venv esptool
-# already lives in, so NVS writes work without ever needing the separate
-# ESP-IDF toolchain download (idf_tools.py, python_env under ~/.espressif) --
-# that download only happens on a real (non-cached) ESP-IDF compile and
-# requires its own internet access at that time.
-"${ESPHOME_VENV}/bin/pip" install --upgrade esp-idf-nvs-partition-gen >/dev/null
-ok "Installed esp-idf-nvs-partition-gen (for offline NVS partition writes)"
+if confirm_install "$_esphome_prompt"; then
+  install_esphome
+else
+  dim "Skipping ESPHome -- 'iotstack' compile/flash needs it. Re-run ./setup.sh to install."
+fi
 
 # Git pre-commit hook: shellcheck on staged .sh files
 if git -C "$SCRIPT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
@@ -323,59 +349,67 @@ if [[ ${#MISSING_DEPS[@]} -gt 0 ]]; then
   echo "Missing dependencies for Matter commissioning / Home Assistant integration:"
   printf '  %s\n' "${MISSING_DEPS[@]}"
   echo
-  read -p "Install missing dependencies now? (y/N) " -n 1 -r
+  echo "Each one is installed only if you say yes."
   echo
 
-  if [[ $REPLY =~ ^[Yy]$ ]]; then
-    echo "Installing dependencies..."
-
-    # zbar-tools
-    if [[ " ${MISSING_DEPS[*]} " =~ " zbar-tools " ]]; then
-      if ! (sudo apt update && sudo apt install -y zbar-tools); then
-        warn "Failed to install zbar-tools"
-      fi
-    fi
-
-    # curl
-    if [[ " ${MISSING_DEPS[*]} " =~ " curl " ]]; then
-      sudo apt install -y curl || warn "Failed to install curl"
-    fi
-
-    # python3
-    if [[ " ${MISSING_DEPS[*]} " =~ " python3 " ]]; then
-      sudo apt install -y python3 python3-pip || warn "Failed to install python3"
-    fi
-
-    # websocket-client (required for Home Assistant WebSocket API)
-    if [[ " ${MISSING_DEPS[*]} " =~ " python3-websocket-client " ]]; then
-      pip3 install websocket-client >/dev/null 2>&1 || warn "Failed to install websocket-client Python library"
-    fi
-
-    # websocat (required for Home Assistant device/area registry queries)
-    if [[ " ${MISSING_DEPS[*]} " =~ " websocat " ]]; then
-      # shellcheck source=scripts/ensure-websocat.sh
-      source "${SCRIPT_DIR}/scripts/ensure-websocat.sh"
-      ensure_websocat || warn "Failed to install websocat"
-    fi
-
-    # chip-tool (snap recommended on Ubuntu/Debian)
-    if [[ " ${MISSING_DEPS[*]} " =~ " chip-tool " ]]; then
-      if command -v snap &>/dev/null; then
-        # shellcheck source=scripts/ensure-chip-tool-storage.sh
-        source "${SCRIPT_DIR}/scripts/ensure-chip-tool-storage.sh"
-        setup_chip_tool_snap || warn "chip-tool snap setup incomplete -- see messages above"
-      else
-        warn "snap not found; install chip-tool manually:"
-        echo "  https://github.com/project-chip/connectedhomeip/tree/master/examples/chip-tool"
-      fi
-    fi
-  else
-    dim "Skipping dependency installation"
-    echo "To use 'iotstack matter commission' and Home Assistant integration, install:"
-    printf '  sudo apt install %s\n' "${MISSING_DEPS[@]}"
-    echo "  And: sudo snap install chip-tool  (or build from source)"
-    echo "  websocat (if listed above): https://github.com/vi/websocat/releases"
-  fi
+  for dep in "${MISSING_DEPS[@]}"; do
+    case "$dep" in
+      zbar-tools)
+        if confirm_install "Install zbar-tools via apt (QR decoding)?"; then
+          if ! (sudo apt update && sudo apt install -y zbar-tools); then
+            warn "Failed to install zbar-tools"
+          fi
+        else
+          dim "Skipping zbar-tools -- sudo apt install zbar-tools"
+        fi
+        ;;
+      curl)
+        if confirm_install "Install curl via apt?"; then
+          sudo apt install -y curl || warn "Failed to install curl"
+        else
+          dim "Skipping curl -- sudo apt install curl"
+        fi
+        ;;
+      python3)
+        if confirm_install "Install python3 and python3-pip via apt?"; then
+          sudo apt install -y python3 python3-pip || warn "Failed to install python3"
+        else
+          dim "Skipping python3 -- sudo apt install python3 python3-pip"
+        fi
+        ;;
+      python3-websocket-client)
+        # required for Home Assistant WebSocket API
+        if confirm_install "Install websocket-client via pip3 (Home Assistant WebSocket API)?"; then
+          pip3 install websocket-client >/dev/null 2>&1 || warn "Failed to install websocket-client Python library"
+        else
+          dim "Skipping websocket-client -- pip3 install websocket-client"
+        fi
+        ;;
+      websocat)
+        # required for Home Assistant device/area registry queries
+        if confirm_install "Install websocat (Home Assistant device/area registry queries)?"; then
+          # shellcheck source=scripts/ensure-websocat.sh
+          source "${SCRIPT_DIR}/scripts/ensure-websocat.sh"
+          ensure_websocat || warn "Failed to install websocat"
+        else
+          dim "Skipping websocat -- https://github.com/vi/websocat/releases"
+        fi
+        ;;
+      chip-tool)
+        # snap recommended on Ubuntu/Debian
+        if ! confirm_install "Install chip-tool via snap (Matter commissioning)?"; then
+          dim "Skipping chip-tool -- sudo snap install chip-tool  (or build from source)"
+        elif command -v snap &>/dev/null; then
+          # shellcheck source=scripts/ensure-chip-tool-storage.sh
+          source "${SCRIPT_DIR}/scripts/ensure-chip-tool-storage.sh"
+          setup_chip_tool_snap || warn "chip-tool snap setup incomplete -- see messages above"
+        else
+          warn "snap not found; install snapd (offered below), then re-run ./setup.sh, or install chip-tool manually:"
+          echo "  https://github.com/project-chip/connectedhomeip/tree/master/examples/chip-tool"
+        fi
+        ;;
+    esac
+  done
 else
   ok "All Matter commissioning and Home Assistant integration dependencies installed"
 fi
@@ -390,12 +424,25 @@ echo
 # shellcheck source=scripts/ensure-otbr-deps.sh
 source "${SCRIPT_DIR}/scripts/ensure-otbr-deps.sh"
 
-install_otbr_apt_packages
-install_otbr_esptool
-
-read -p "Install incus (for 'iotstack otbr vm' test VMs)? (Y/n) " -n 1 -r
+echo "Nothing below is installed unless you say yes."
 echo
-if [[ ! $REPLY =~ ^[Nn]$ ]]; then
+
+if confirm_install "Install OTBR helper apt packages (${OTBR_APT_PKGS[*]})?"; then
+  install_otbr_apt_packages
+else
+  dim "Skipping OTBR apt packages -- 'iotstack otbr' commands may fail without them."
+fi
+
+if confirm_install "Install esptool into its own venv (ESP32-C6 RCP flashing for OTBR)?"; then
+  install_otbr_esptool
+else
+  dim "Skipping esptool -- required to flash the OTBR RCP."
+fi
+
+if otbr_incus_is_installed; then
+  ok "incus already installed"
+fi
+if confirm_install "Install/initialize incus (for 'iotstack otbr vm' test VMs)?"; then
   install_otbr_incus
 else
   dim "Skipping incus -- 'iotstack otbr vm' will offer to install it when run."
@@ -405,24 +452,20 @@ if command -v incus &>/dev/null; then
   ensure_group_member incus-admin "required to run 'iotstack otbr vm' without sudo"
 fi
 
-read -p "Install Docker (for 'iotstack otbr docker')? (y/N) " -n 1 -r
-echo
-if [[ $REPLY =~ ^[Yy]$ ]]; then
+if otbr_docker_is_installed; then
+  ok "Docker already installed"
+elif confirm_install "Install Docker CE (for 'iotstack otbr docker')?"; then
   install_otbr_docker
 else
   dim "Skipping Docker -- 'iotstack otbr docker' installs it automatically when run."
 fi
 
-if ! command -v snap &>/dev/null; then
-  read -p "snapd not found. Install it (for 'iotstack otbr snap')? (Y/n) " -n 1 -r
-  echo
-  if [[ ! $REPLY =~ ^[Nn]$ ]]; then
-    ensure_otbr_snapd
-  else
-    dim "Skipping snapd -- 'iotstack otbr snap' requires it."
-  fi
-else
+if command -v snap &>/dev/null; then
   ok "snapd already installed"
+elif confirm_install "snapd not found. Install it (for 'iotstack otbr snap' and chip-tool)?"; then
+  ensure_otbr_snapd
+else
+  dim "Skipping snapd -- 'iotstack otbr snap' requires it."
 fi
 
 # -- chip-tool layout + snap interfaces -----------------------------------
@@ -508,41 +551,48 @@ echo "Initializing pass password manager"
 echo "========================================================"
 echo
 
-# Check if pass is installed
+PASS_DIR="${IOTSTACK_HOME}/.pass"
+
+# Check if pass is installed; installing it is opt-in
 if ! command -v pass &>/dev/null; then
-  echo "Installing pass..."
   if command -v apt &>/dev/null; then
-    sudo apt update && sudo apt install -y pass
+    if confirm_install "pass not found. Install it via apt?"; then
+      sudo apt update && sudo apt install -y pass
+    fi
   elif command -v brew &>/dev/null; then
-    brew install pass
+    if confirm_install "pass not found. Install it via brew?"; then
+      brew install pass
+    fi
   else
     err "Could not install pass automatically. Please install manually:\n  Ubuntu/Debian: sudo apt install pass\n  macOS: brew install pass"
   fi
 fi
 
-ok "pass is installed"
+if command -v pass &>/dev/null; then
+  ok "pass is installed"
 
-# Create pass repository in ~/.iotstack/.pass
-PASS_DIR="${IOTSTACK_HOME}/.pass"
-
-# Initialize pass repository
-if [[ -f "${PASS_DIR}/.gpg-id" ]]; then
-  dim "pass repository already initialized at $PASS_DIR"
-else
-  echo "Initializing pass repository at $PASS_DIR with GPG key $gpg_key..."
-  rm -rf "$PASS_DIR"
-  mkdir -p "$PASS_DIR"
-
-  export GNUPGHOME="$GNUPGHOME"
-  export PASSWORD_STORE_DIR="$PASS_DIR"
-  pass init "$gpg_key" 2>&1 | grep -v "^mkdir:" || err "pass init failed"
-  sleep 1
-
+  # Initialize pass repository
   if [[ -f "${PASS_DIR}/.gpg-id" ]]; then
-    ok "Initialized pass repository with GPG key: $gpg_key"
+    dim "pass repository already initialized at $PASS_DIR"
   else
-    err "pass init failed - no .gpg-id file created"
+    echo "Initializing pass repository at $PASS_DIR with GPG key $gpg_key..."
+    rm -rf "$PASS_DIR"
+    mkdir -p "$PASS_DIR"
+
+    export GNUPGHOME="$GNUPGHOME"
+    export PASSWORD_STORE_DIR="$PASS_DIR"
+    pass init "$gpg_key" 2>&1 | grep -v "^mkdir:" || err "pass init failed"
+    sleep 1
+
+    if [[ -f "${PASS_DIR}/.gpg-id" ]]; then
+      ok "Initialized pass repository with GPG key: $gpg_key"
+    else
+      err "pass init failed - no .gpg-id file created"
+    fi
   fi
+else
+  warn "pass is not installed -- skipping pass repository init (role secrets need it)."
+  echo "  Install it (sudo apt install pass) and re-run ./setup.sh"
 fi
 
 # -- Create Desktop Taskbar Application ------------------------------------
