@@ -62,4 +62,4 @@ RUN ln -s /root/.iotstack /opt/iotstack/yamls/.iotstack \
     && mkdir -p /root/.iotstack
 
 ENTRYPOINT ["iotstack"]
-CMD ["--help"]
+CMD ["help"]

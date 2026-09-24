@@ -1,6 +1,7 @@
 .git
 .gitmodules
-.agentstack*
+.agentstack-*
+.agentstack.env
 .claude
 .vscode
 .githooks
