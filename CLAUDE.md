@@ -47,6 +47,7 @@ ESP32 ESPHome device management. **Load topic files on demand -- do not read thi
 | [docs/testing.md](docs/testing.md) | Pre-handoff device testing checklist |
 | [docs/references.md](docs/references.md) | External docs and key source files |
 | [docs/automations.md](docs/automations.md) | `automations/` dir: generic HA automations, blueprints vs plain, activity-to-matrixdisplay |
+| [docs/docker.md](docs/docker.md) | Dockerfile, `scripts/docker-build.sh`, running iotstack in a container |
 
 Full catalog: [docs/README.md](docs/README.md).
 
