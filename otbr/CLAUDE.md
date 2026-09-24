@@ -32,13 +32,10 @@ incus delete otbr-test-x64 --force   # or otbr-test-ct
 iotstack otbr docker
 
 # Snap on bare metal (Ubuntu Server/Desktop; installs/configures openthread-border-router snap)
-iotstack otbr snap [help|start|stop|restart|purge|ufw|info]   # bare 'snap' prints help
+iotstack otbr snap [help|start|stop|restart|purge|info]   # bare 'snap' prints help
 
 # OTBR instances running on this host: snap, docker, incus vm x64/arm64 (-a: include stopped)
 iotstack otbr list [-a]
-
-# Manage which hosts (Home Assistant, Matter server, other OTBRs) may talk to the Thread mesh
-iotstack otbr snap ufw [apply|purge|list|add <name> <addr>...|remove <name> [addr...]]
 ```
 
 ## Environment setup
@@ -81,7 +78,6 @@ before an operational command (`vm`, `flash`, `docker`, `snap`) runs.
 | `WIFI_SSID` / `WIFI_PASSWORD` | flash | From pass store (`common/wifi_ssid`/`wifi_password`); optional if using Ethernet. |
 | `OTBR_HOSTNAME` | flash | Device hostname (default: `otbr-raspi4`) |
 | `SSH_PUBKEY` | flash, incus | SSH public key to inject into VM/image |
-| `SSH_MGMT_CIDRS` | flash | Space-separated IPs/CIDRs allowed SSH inbound via UFW (empty = allow all) |
 | `IDF_PATH` | snap, incus | Path to existing ESP-IDF install (optional); if unset and `idf.py` not in PATH, ESP-IDF is auto-cloned to `~/.iotstack/otbr/cache/esp-idf` |
 | `DONGLE_VENDOR` | docker | USB vendor ID for Thread dongle (from `udevadm info`) |
 | `DONGLE_PRODUCT` | docker | USB product ID for Thread dongle |
@@ -90,8 +86,6 @@ before an operational command (`vm`, `flash`, `docker`, `snap`) runs.
 | `BAUD_RATE` | docker | Serial baud rate (default: `460800`) |
 | `INFRA_IF` | snap | Backbone/infrastructure network interface (default: auto-detected) |
 | `THREAD_IF` | snap | Thread virtual interface (default: `wpan0`) |
-| `THREAD_PEERS_FILE` | snap | Named Thread peers for the ufw rules (default: `~/.iotstack/otbr/thread-peers.conf`) |
-| `THREAD_HA_HOST` | snap | Home Assistant host for the `home-assistant` peer (default: pass `ha_url`, exported by `_otbr_load_config`) |
 | `MQTT_BROKER` | flash | MQTT broker hostname/IP. When set, Pi registers with HA via MQTT Discovery (restart/shutdown buttons, OTBR agent status, Thread role, uptime). Leave empty to disable. |
 | `MQTT_PORT` | flash | MQTT broker port (default: `1883`) |
 | `MQTT_USER` | flash | MQTT username (optional) |
@@ -157,34 +151,26 @@ matched by the `user.iotstack-otbr=true` config key `provision_incus.sh` sets, o
 an `otbr*` name (older instances). An unreachable incus daemon (user not yet in
 `incus-admin` for this shell) is a warning, not a silent skip.
 
-### Snap firewall (ufw)
+### Firewall policy (ufw): deny only
 
-`otbrstack-snap-firewall.sh` owns the ufw rules for the Thread interface;
-`otbrstack-snap-setup.sh` just calls its `apply`. Policy: `wpan0` only talks to
-named peers. ufw has no named address sets, so peers live in
-`~/.iotstack/otbr/thread-peers.conf` (`<name> <ip|cidr|hostname>...`, full-line
-comments only) and each address is expanded into ufw rules whose comment is
-tagged `iotstack otbr: <name> ...`:
+`iotstack otbr` never adds an allow rule and makes no other firewall change.
+`otbrstack-wpan0-deny.sh apply` (called by `otbrstack-snap-setup.sh` and
+`otbrstack-docker-setup.sh`; `flash-piotbr.sh` runs the same four commands inline
+in its firstboot script) adds explicit denies on `wpan0` (`$THREAD_IF`), each at
+position 1 so no broader allow can match first (falls back to a plain add when the
+rule list is empty):
 
-- `route allow in on wpan0 out on $INFRA_IF to <addr>` and the reverse `from <addr>`
-- `allow in on $INFRA_IF proto udp from <addr>` (TREL, ephemeral ports)
-- mDNS multicast (`224.0.0.251`, `ff02::fb`, port 5353) on `$INFRA_IF` only
-- `route deny out on wpan0` after the peer allows; `insert 1 deny in on wpan0`
-- an infra-only ICMPv6 accept in a marked block of `/etc/ufw/before6.rules`
+- `deny in on wpan0`, `deny out on wpan0`
+- `route deny in on wpan0`, `route deny out on wpan0`
 
-Every `apply` deletes all tagged rules (found via `ufw show added`, since
-`ufw status` does not show comments) plus the untagged broad rules earlier
-versions added (`route allow in|out on wpan0`, `allow in on wpan0`,
-`allow 5353/udp`, the blanket ICMPv6 block), then rebuilds. Hostnames are
-re-resolved on each apply. The `home-assistant` peer also gets the host from
-pass `ha_url` (`THREAD_HA_HOST`). `snap ufw` and `snap purge` skip the HA Thread
-dataset check. `purge` = `snap stop`, then `otbrstack-snap-remove.sh` (`snap remove --purge`, so no
-snapshot, plus the `otbr-agent` systemd drop-in), then `ufw purge` (tagged rules + the
-ICMPv6 block); it keeps `thread-peers.conf`. The mesh is IPv6: an IPv4-only peer never matches Thread traffic.
-
-`deny in on wpan0` also blocks Thread devices reaching services on this host
-(e.g. SRP registrations to otbr-agent); if that is ever needed, add an explicit
-allow for that port -- it must sit before the deny, so use `ufw insert 1`.
+Each rule carries the comment `iotstack otbr: deny ...`. Runs are idempotent.
+`apply` also deletes the allows earlier versions added: tagged rules found via
+`ufw show added` (`ufw status` hides comments), the untagged broad ones
+(`route allow in|out on wpan0`, `allow in on wpan0`, `allow 5353/udp`) and the
+ICMPv6 block in `/etc/ufw/before6.rules`. ufw is never reset or enabled by
+iotstack (enabling with no allows could cut off SSH); an inactive ufw only gets a
+warning. `snap purge` does not touch ufw. Do not add allow rules here -- if a
+peer or port must be reachable, manage it with plain `ufw` outside iotstack.
 
 ### Home directory layout
 
@@ -201,7 +187,6 @@ etc.) so the two subsystems don't collide.
     esp-idf/          <- shallow clone of espressif/esp-idf (auto-cloned if IDF_PATH unset)
     openthread/       <- shallow clone of openthread/openthread; cmake simulation build produces ot-rcp + ot-cli
     ot-rcp-sim/       <- ot-rcp and ot-cli sim binaries (built from cache/openthread/ by otbr vm)
-  thread-peers.conf   <- named Thread peers for the snap ufw rules (snap ufw)
   logs/
     <hostname>/       <- per-device log directories (flash sessions, vm runs, etc.)
   artifacts/

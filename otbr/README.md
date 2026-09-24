@@ -201,8 +201,8 @@ sudo tail -f /var/log/otbr-firstboot.log
    the backbone interface is configured, and the service is started.
 5. **Thread dataset** -- the TLV from the pass store is committed and the Thread
    interface is brought up.
-6. **Firewall** -- UFW is enabled. SSH is allowed from the CIDRs in
-   `SSH_MGMT_CIDRS` (or from anywhere if that's empty).
+6. **Firewall** -- ufw deny rules block all traffic in and out of `wpan0`
+   (ufw itself is not reset or enabled).
 
 After first boot, an RCP-update service runs on every subsequent boot to
 keep the RCP firmware up to date. A weekly timer triggers a reboot to check for
@@ -299,11 +299,10 @@ iotstack otbr snap start
 | Command | Does |
 |---------|------|
 | `snap help` | Show the sub-commands (default) |
-| `snap start` | Install/configure the snap, apply the ufw rules, start it |
+| `snap start` | Install/configure the snap, deny `wpan0` traffic in ufw, start it |
 | `snap stop` | Gracefully leave the Thread network and stop the snap |
 | `snap restart` | `stop`, then `start` |
-| `snap purge` | `stop`, then remove the snap and its data, then the OTBR ufw rules (the peers file is kept) |
-| `snap ufw [apply\|purge\|list\|add\|remove]` | Ensure the `wpan0` ufw rules / manage the allowed peers |
+| `snap purge` | `stop`, then remove the snap and its data |
 | `snap info` | Show `snap info openthread-border-router` |
 
 The script detects the radio, verifies its Spinel firmware (flashing the
@@ -315,34 +314,24 @@ dataset. Optional settings (`~/.iotstack/environments/default.env`):
 | `INFRA_IF` | auto (default route) | Backbone network interface |
 | `THREAD_IF` | `wpan0` | Thread virtual interface name |
 
-### Firewall (ufw) and Thread peers
+### Firewall (ufw)
 
-`iotstack otbr snap start` (or `snap ufw`) configures ufw so the Thread interface (`wpan0`) only talks
-to named **peers** -- the other border routers, Home Assistant and the Matter
-server:
+The only firewall change `iotstack otbr` makes is to **deny** all traffic in and
+out of the Thread interface (`wpan0`). It never adds an allow rule. Every
+provisioning run (`snap start`, `docker`, `flash`, `vm`) adds these ufw rules:
 
-- traffic is routed between `wpan0` and the LAN only to/from a peer address;
-- TREL (UDP) from a peer, and mDNS multicast, are allowed on the LAN interface;
-- everything else routed into `wpan0`, and all traffic arriving on `wpan0`, is denied.
-
-Peers are named groups in `~/.iotstack/otbr/thread-peers.conf` (one line per
-name: the name, then IPs, CIDRs or hostnames; hostnames are re-resolved every
-time the rules are applied). Home Assistant's host is added automatically to
-`home-assistant` from the pass `ha_url`. Manage the list on an ongoing basis
-without re-running the whole snap setup:
-
-```bash
-iotstack otbr snap ufw list
-iotstack otbr snap ufw add matter-server fd00:4::40 matter.local
-iotstack otbr snap ufw remove matter-server matter.local   # one address
-iotstack otbr snap ufw remove matter-server                # the whole peer
-iotstack otbr snap ufw apply                               # re-resolve hostnames
-iotstack otbr snap ufw purge                               # remove all the OTBR ufw rules
+```
+ufw insert 1 deny in on wpan0
+ufw insert 1 deny out on wpan0
+ufw route insert 1 deny in on wpan0
+ufw route insert 1 deny out on wpan0
 ```
 
-The mesh is IPv6, so give each peer IPv6 addresses (or its IPv6 prefix, e.g.
-`2001:db8:1::/64` -- useful when SLAAC privacy addresses rotate). An IPv4-only
-peer gets rules that never match Thread traffic, and a warning is printed.
+They are idempotent. `snap start` and `docker` also delete any allow rules (and
+the ICMPv6 block in `/etc/ufw/before6.rules`) that earlier versions of iotstack
+added. ufw is not reset or enabled by iotstack: if it is inactive the deny rules
+are stored but not enforced, and a warning says so. Anything wider (SSH, REST API,
+Thread peers) is yours to manage with plain `ufw`.
 
 ### Taking the border router offline
 
@@ -364,11 +353,8 @@ iotstack otbr snap purge
 Runs `snap stop` (graceful Thread detach), then `sudo snap remove --purge
 openthread-border-router` (the snap and its data, with no snapshot kept -- a plain
 `snap remove` saves one), removes the `otbr-agent` systemd drop-in that `start`
-installed, and finally the OTBR ufw rules (the tagged `wpan0` rules and the ICMPv6
-block in `/etc/ufw/before6.rules`). `~/.iotstack/otbr/thread-peers.conf`, the udev
-rule, the module list and the `chip-tool` snap are kept, so `iotstack otbr snap start`
-reinstalls everything and rebuilds the same policy. Each step runs only if the
-previous one succeeded, so the ufw rules outlive a snap that failed to uninstall.
+installed. The udev rule, the module list, the `chip-tool` snap and the `wpan0`
+ufw deny rules are kept, so `iotstack otbr snap start` reinstalls everything.
 
 ---
 
@@ -414,7 +400,6 @@ Key variables:
 | `CHIP_TOOL_SNAP_CHANNEL` | flash | chip-tool snap channel (default: `latest/stable`) |
 | `WIFI_SSID` / `WIFI_PASSWORD` | flash | Wi-Fi credentials (from the pass store; optional, eth0 is preferred) |
 | `OTBR_HOSTNAME` | flash | Device hostname (default: `otbr-raspi4`) |
-| `SSH_MGMT_CIDRS` | flash | Space-separated CIDRs for SSH access via UFW |
 | `HTTP_PROXY` | all | Optional HTTP proxy (e.g. `http://squid.local:3128`) |
 | `INFRA_IF` | snap | Backbone interface (default: auto-detected) |
 | `DONGLE_VENDOR/PRODUCT/SERIAL` | docker | USB dongle identification |
@@ -432,7 +417,7 @@ scripts/
   otbrstack-docker-setup.sh   # Bare-metal Docker provisioner (called by iotstack otbr docker)
   otbrstack-snap-stop.sh      # Graceful snap stop (called by iotstack otbr snap stop)
   otbrstack-snap-remove.sh    # snap remove --purge + systemd drop-in (called by iotstack otbr snap purge)
-  otbrstack-snap-firewall.sh  # wpan0 ufw rules + peers (called by iotstack otbr snap ufw)
+  otbrstack-wpan0-deny.sh     # ufw deny in/out on wpan0 (called by snap start and docker)
   otbrstack-list.sh           # Running OTBR instances on this host (called by iotstack otbr list)
   commission.sh               # Standalone dev tool: commission a Thread network over SSH
   run_rpiotbr_cycle.sh        # Standalone dev tool: flash + boot-probe + log-stream cycle

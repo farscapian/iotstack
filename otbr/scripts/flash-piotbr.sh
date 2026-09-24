@@ -76,7 +76,6 @@ WIFI_PASSWORD="${WIFI_PASSWORD:-}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
 OTBR_SNAP_CHANNEL="${OTBR_SNAP_CHANNEL:-latest/edge}"
 CHIP_TOOL_SNAP_CHANNEL="${CHIP_TOOL_SNAP_CHANNEL:-latest/stable}"
-SSH_MGMT_CIDRS="${SSH_MGMT_CIDRS:-}"
 # Set DEPLOY_MATTER_SERVER=0 in your env file to skip python-matter-server installation.
 DEPLOY_MATTER_SERVER="${DEPLOY_MATTER_SERVER:-1}"
 # Home Assistant MQTT Discovery -- leave MQTT_BROKER empty to disable.
@@ -1201,7 +1200,7 @@ AAEOF
 
         # -- Configure snap (radio-url already set by otbr-rcp-update.sh) --
         # autostart=false keeps the configure hook from starting the agent here;
-        # we start it explicitly after UFW is up and the dataset is committed.
+        # we start it explicitly after the wpan0 deny rules are in and the dataset is committed.
         snap set "\$SNAP" \
           infra-if="\$INFRA" \
           thread-if=wpan0 \
@@ -1218,34 +1217,26 @@ AAEOF
         echo "         Re-run /usr/local/sbin/otbr-firstboot.sh once the snap store is reachable."
       fi
 
-      # -- Configure UFW firewall (always runs, before snap starts) ----------
-      ufw --force reset
-      ufw default deny incoming
-      ufw default allow outgoing
-      # SSH
-      SSH_MGMT_CIDRS="${SSH_MGMT_CIDRS}"
-      if [[ -n "\$SSH_MGMT_CIDRS" ]]; then
-        for _cidr in \$SSH_MGMT_CIDRS; do
-          ufw allow from "\$_cidr" to any port 22 proto tcp comment 'SSH mgmt'
-        done
+      # -- Deny all traffic in and out of wpan0 (always runs, before snap starts)
+      # The only firewall change iotstack makes: explicit denies, never allows.
+      # ufw is not reset or enabled here, so SSH and the rest of the host's
+      # existing firewall state are left alone.
+      if command -v ufw >/dev/null 2>&1; then
+        ufw insert 1 deny in on wpan0 comment 'iotstack otbr: deny in wpan0' \
+          || ufw deny in on wpan0 comment 'iotstack otbr: deny in wpan0'
+        ufw insert 1 deny out on wpan0 comment 'iotstack otbr: deny out wpan0' \
+          || ufw deny out on wpan0 comment 'iotstack otbr: deny out wpan0'
+        ufw route insert 1 deny in on wpan0 comment 'iotstack otbr: deny routed in wpan0' \
+          || ufw route deny in on wpan0 comment 'iotstack otbr: deny routed in wpan0'
+        ufw route insert 1 deny out on wpan0 comment 'iotstack otbr: deny routed out wpan0' \
+          || ufw route deny out on wpan0 comment 'iotstack otbr: deny routed out wpan0'
+        ufw status | grep -q '^Status: inactive' \
+          && echo "WARNING: ufw is inactive -- the wpan0 deny rules are stored but not enforced."
       else
-        ufw allow 22/tcp comment 'SSH (open)'
+        echo "WARNING: ufw not installed -- wpan0 deny rules not added."
       fi
-      # OTBR REST API and web UI
-      ufw allow 8081/tcp comment 'OTBR REST API'
-      ufw allow 80/tcp comment 'OTBR web UI'
-      # mDNS -- Avahi / Home Assistant discovery
-      ufw allow 5353/udp comment 'mDNS'
-      # Thread mesh interface -- allow all traffic on wpan0
-      ufw allow in on wpan0 comment 'Thread mesh (wpan0)'
-      # Matter Server WebSocket API (Home Assistant or other controller connects here)
-      if [[ "${DEPLOY_MATTER_SERVER}" -eq 1 ]]; then
-        ufw allow 5580/tcp comment 'Matter Server WebSocket'
-      fi
-      ufw --force enable
-      echo "UFW enabled."
 
-      # -- Start snap service (last step -- firewall is up before snap runs) --
+      # -- Start snap service (last step -- wpan0 denies are in before snap runs) --
       if [[ "\$_snap_ok" -eq 1 ]]; then
         snap start --enable "\$SNAP"
 

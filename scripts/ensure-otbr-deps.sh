@@ -17,7 +17,7 @@ OTBR_HOME="${OTBR_HOME:-${IOTSTACK_HOME}/otbr}"
 #   flash-piotbr.sh        : curl sha256sum xzcat(xz-utils) dd lsblk partprobe(parted) python3
 #   provision_incus.sh     : curl python3 lsof envsubst(gettext-base)
 #   otbrstack-docker-setup.sh : curl ca-certificates gnupg (installs Docker CE itself)
-#   otbrstack-snap-setup.sh   : python3 lsof (ufw optional; checked at runtime)
+#   otbrstack-snap-setup.sh   : python3 lsof (ufw optional; wpan0 denies skipped if missing)
 OTBR_APT_PKGS=(
     curl
     ca-certificates

@@ -98,6 +98,21 @@ write_files:
       # -- Install chip-tool (Matter commissioning -- BLE+Thread and Thread-only)
       snap list chip-tool &>/dev/null || snap install chip-tool
 
+      # -- Deny all traffic in and out of wpan0 (explicit denies, never allows;
+      #    ufw is not reset or enabled) ---------------------------------------
+      if command -v ufw >/dev/null 2>&1; then
+        ufw insert 1 deny in on wpan0 comment 'iotstack otbr: deny in wpan0' \
+          || ufw deny in on wpan0 comment 'iotstack otbr: deny in wpan0'
+        ufw insert 1 deny out on wpan0 comment 'iotstack otbr: deny out wpan0' \
+          || ufw deny out on wpan0 comment 'iotstack otbr: deny out wpan0'
+        ufw route insert 1 deny in on wpan0 comment 'iotstack otbr: deny routed in wpan0' \
+          || ufw route deny in on wpan0 comment 'iotstack otbr: deny routed in wpan0'
+        ufw route insert 1 deny out on wpan0 comment 'iotstack otbr: deny routed out wpan0' \
+          || ufw route deny out on wpan0 comment 'iotstack otbr: deny routed out wpan0'
+      else
+        echo "WARNING: ufw not installed -- wpan0 deny rules not added."
+      fi
+
       # -- Configure and start snap ------------------------------------------
       snap set "$SNAP" \
         infra-if="$INFRA" \

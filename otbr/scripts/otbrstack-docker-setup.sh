@@ -241,34 +241,14 @@ EOF
 }
 
 # -----------------------------------------------------------------------------
-# 12. Configure ufw
+# 12. Deny all traffic in and out of wpan0 (ufw)
+# The only firewall change iotstack makes: explicit denies, never allows (see
+# otbrstack-wpan0-deny.sh).
 # -----------------------------------------------------------------------------
 
-setup_firewall() {
-    info "12. Configuring ufw firewall rules ..."
-
-    if ! command -v ufw &>/dev/null; then
-        warn "ufw not found -- skipping firewall setup."
-        return
-    fi
-
-    read -rp "Enter the IP address of your Home Assistant server (e.g. 192.168.4.37): " HA_IP
-    [[ -n "$HA_IP" ]] || die "No IP entered."
-
-    # REST API and Web UI (via nginx)
-    sudo ufw allow from "$HA_IP" to any port "$NGINX_REST_PORT" comment 'OTBR REST API for HA'
-    sudo ufw allow from "$HA_IP" to any port "$NGINX_WEB_PORT"  comment 'OTBR Web UI for HA'
-
-    # TREL (Thread Radio Encapsulation Link) -- UDP on ephemeral ports between border routers
-    sudo ufw allow from "$HA_IP" to any proto udp comment 'TREL Thread traffic from HA'
-
-    # Thread mDNS multicast -- service discovery between border routers
-    sudo ufw allow in on "$BACKBONE_IF" proto udp to ff12::/16 comment 'Thread mDNS multicast'
-
-    # Thread border agent port -- used by HA to reach the border agent directly
-    sudo ufw allow from "$HA_IP" to any port 49191 proto udp comment 'Thread border agent'
-
-    success "ufw rules added for HA at ${HA_IP}."
+deny_thread_interface() {
+    info "12. Denying all traffic in and out of wpan0 ..."
+    "$(dirname "${BASH_SOURCE[0]}")/otbrstack-wpan0-deny.sh" apply
 }
 
 # -----------------------------------------------------------------------------
@@ -365,7 +345,7 @@ main() {
     write_otbr_config
     launch_container
     setup_nginx
-    setup_firewall
+    deny_thread_interface
     install_chiptool
     join_thread_network
     print_summary

@@ -84,7 +84,6 @@ _otbr_load_config() {
     export OTBR_HOSTNAME="${OTBR_HOSTNAME:-otbr-raspi4}"
     export DEPLOY_MATTER_SERVER="${DEPLOY_MATTER_SERVER:-1}"
     export SSH_PUBKEY="${SSH_PUBKEY:-}"
-    export SSH_MGMT_CIDRS="${SSH_MGMT_CIDRS:-}"
     export OTBR_SNAP_CHANNEL="${OTBR_SNAP_CHANNEL:-latest/edge}"
     export CHIP_TOOL_SNAP_CHANNEL="${CHIP_TOOL_SNAP_CHANNEL:-latest/stable}"
     export SKIP_IMAGE_VERIFICATION="${SKIP_IMAGE_VERIFICATION:-0}"
@@ -111,11 +110,6 @@ _otbr_load_config() {
     export OTBR_PORT_PATHS_ENTRY
     OTBR_PORT_PATHS_ENTRY="$(iotstack_pass_otbr_path port_paths/stable_port_path)"
     export OTBR_PORT_PATHS="${OTBR_PORT_PATHS:-$(pass show "$OTBR_PORT_PATHS_ENTRY" 2>/dev/null || echo "")}"
-
-    # Home Assistant's host (bare host[:port] from pass ha_url): the snap ufw
-    # adds it to the "home-assistant" Thread peer (see otbrstack-snap-firewall.sh).
-    export THREAD_HA_HOST="${THREAD_HA_HOST:-$(iotstack_pass_common_read ha_url 2>/dev/null || echo "")}"
-    [[ "$THREAD_HA_HOST" == "CONFIGURE_ME" ]] && THREAD_HA_HOST=""
 
     if [[ -n "${HTTP_PROXY:-}" ]]; then
         export http_proxy="$HTTP_PROXY" https_proxy="$HTTP_PROXY"
@@ -190,7 +184,7 @@ Commands:
   vm arm64          Incus VM (arm64)
   flash             Flash Ubuntu Server 26.04 to SD card (needs /dev/sdX)
   docker            Docker bare-metal provisioner
-  snap [help|start|stop|restart|purge|ufw|info]
+  snap [help|start|stop|restart|purge|info]
                     Local OTBR snap (bare metal); 'iotstack otbr snap help' for details
   list [-a]         Show OTBR instances running on this host (snap, docker, incus vm)
   logs [-f] <host>  Tail cloud-init + firstboot + OTBR snap logs over SSH
@@ -207,25 +201,21 @@ _otbr_snap_show_help() {
 iotstack otbr snap -- OpenThread Border Router snap on this host (bare metal)
 
 Usage:
-  iotstack otbr snap [help|start|stop|restart|purge|ufw|info]
+  iotstack otbr snap [help|start|stop|restart|purge|info]
 
 Commands:
   help      Show this help (default)
-  start     Install/configure the OTBR snap, apply the ufw rules, and start it
+  start     Install/configure the OTBR snap, deny wpan0 traffic in ufw, and start it
   stop      Gracefully leave the Thread network and stop the snap
   restart   stop, then start
   purge     stop, then remove the snap and its data (snap remove --purge)
-            and the OTBR ufw rules (peers file is kept)
-  ufw [apply|purge|list|add <name> <addr>...|remove <name> [addr...]]
-            Ensure the ufw rules for the Thread interface (wpan0) are in place
-            (also done by start), or manage the peers allowed to reach it
   info      Show 'snap info openthread-border-router'
 
 EOF
 }
 
-# Runs one snap script (start|stop|remove|ufw) with its output logged to snap.log.
-# Usage: _otbr_snap_run <start|stop|remove|ufw> [script args...]
+# Runs one snap script (start|stop|remove) with its output logged to snap.log.
+# Usage: _otbr_snap_run <start|stop|remove> [script args...]
 _otbr_snap_run() {
     local _sub="$1" _script _banner _otbr_log
     shift
@@ -233,7 +223,6 @@ _otbr_snap_run() {
         start) _script="otbrstack-snap-setup.sh"; _banner="Snap bare-metal provisioner" ;;
         stop)  _script="otbrstack-snap-stop.sh";  _banner="Snap graceful stop (leave Thread network)" ;;
         remove) _script="otbrstack-snap-remove.sh"; _banner="Snap removal (snap remove --purge)" ;;
-        ufw)   _script="otbrstack-snap-firewall.sh"; _banner="Snap Thread firewall (ufw)" ;;
         *)     echo "[otbr] internal error: unknown snap step '$_sub'" >&2; return 2 ;;
     esac
     echo "[otbr] ${_banner}"
@@ -303,15 +292,15 @@ cmd_otbr_dispatch() {
     fi
 
     # Resolve config and secrets only for operational commands. logs, shutdown,
-    # restart, list and 'snap help|stop|info' need neither; 'snap ufw|purge' need
-    # config (HA host, interface names) but not the Thread dataset check.
+    # restart, list and 'snap help|stop|info' need neither; 'snap purge' needs
+    # config but not the Thread dataset check.
     local _need_config=0 _need_verify=0
     case "$cmd" in
         vm|flash|docker) _need_config=1; _need_verify=1 ;;
         snap)
             case "$_snap_sub" in
                 start|restart) _need_config=1; _need_verify=1 ;;
-                ufw|purge)     _need_config=1 ;;
+                purge)         _need_config=1 ;;
             esac
             ;;
     esac
@@ -474,7 +463,7 @@ cmd_otbr_dispatch() {
                 help)
                     _otbr_snap_show_help
                     ;;
-                start|stop|ufw)
+                start|stop)
                     _otbr_snap_run "$_snap_sub" "${_pass_args[@]+"${_pass_args[@]}"}"
                     return $?
                     ;;
@@ -486,12 +475,9 @@ cmd_otbr_dispatch() {
                     return $?
                     ;;
                 purge)
-                    # Stop first (graceful Thread detach); each later step is skipped
-                    # if one fails, so the ufw rules outlive a snap that is still
-                    # installed.
+                    # Stop first (graceful Thread detach), then remove the snap.
                     _otbr_snap_run stop || return $?
-                    _otbr_snap_run remove || return $?
-                    _otbr_snap_run ufw purge
+                    _otbr_snap_run remove
                     return $?
                     ;;
                 info)

@@ -543,13 +543,12 @@ ensure_snap_connections() {
 }
 
 # ---------------------------------------------------------------------------
-# 10. Configure UFW rules for OTBR
-# Named peer groups (Home Assistant, Matter server, other OTBRs) and the rules
-# built from them live in otbrstack-snap-firewall.sh; re-apply them on their
-# own with 'iotstack otbr snap ufw'.
+# 10. Deny all traffic in and out of wpan0 (ufw)
+# The only firewall change iotstack makes: explicit denies, never allows (see
+# otbrstack-wpan0-deny.sh).
 # ---------------------------------------------------------------------------
-configure_ufw() {
-    "${SCRIPT_DIR}/otbrstack-snap-firewall.sh" apply
+deny_thread_interface() {
+    "${SCRIPT_DIR}/otbrstack-wpan0-deny.sh" apply
 }
 
 # ---------------------------------------------------------------------------
@@ -723,7 +722,7 @@ main() {
     fi
     configure_otbr "$THREAD_DEVICE_PORT"
     ensure_snap_connections
-    configure_ufw
+    deny_thread_interface
     join_thread_network "$THREAD_DATASET_TLV"
     set_otbr_mdns_hostname
     install_chiptool
