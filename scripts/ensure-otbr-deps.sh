@@ -27,7 +27,6 @@ OTBR_APT_PKGS=(
     python3-pip
     python3-venv
     lsof
-    socat
     gettext-base   # envsubst
     parted         # partprobe
     util-linux     # lsblk, dd
