@@ -9,7 +9,7 @@
 #     -v /run/dbus:/run/dbus -v /run/avahi-daemon:/run/avahi-daemon \
 #     --device /dev/ttyACM0 \
 #     iotstack:<git_tag> update bleproxy
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG TARGETARCH
 ARG IOTSTACK_VERSION=untagged
