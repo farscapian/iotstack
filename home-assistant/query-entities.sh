@@ -6,7 +6,7 @@ set -euo pipefail
 # Source centralized configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/config.sh
-source "${SCRIPT_DIR}/config.sh"
+source "${SCRIPT_DIR}/../scripts/config.sh"
 
 DEVICE_NAME="${1:-}"
 LIST_DEVICES="${LIST_DEVICES:-false}"
@@ -50,8 +50,8 @@ sync_secret() {
 sync_secret "ha_token" "$(iotstack_pass_common_path ha_token)" >/dev/null 2>&1 || true
 sync_secret "ha_url" "$(iotstack_pass_common_path ha_url)" >/dev/null 2>&1 || true
 
-# shellcheck source=scripts/ensure-integration-secrets.sh
-source "${SCRIPT_DIR}/ensure-integration-secrets.sh"
+# shellcheck source=home-assistant/credentials.sh
+source "${SCRIPT_DIR}/credentials.sh"
 ensure_ha_integration
 
 echo "[INFO] Using HA_URL: $HA_URL" >&2

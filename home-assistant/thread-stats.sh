@@ -56,8 +56,8 @@ debug() {
 load_ha_credentials() {
   local _thread_stats_script_dir
   _thread_stats_script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  # shellcheck source=scripts/ensure-integration-secrets.sh
-  source "${_thread_stats_script_dir}/ensure-integration-secrets.sh"
+  # shellcheck source=home-assistant/credentials.sh
+  source "${_thread_stats_script_dir}/credentials.sh"
 
   if [[ -n "${HA_URL:-}" && -n "${HA_TOKEN:-}" ]]; then
     HA_URL="$(normalize_ha_url "$HA_URL")"

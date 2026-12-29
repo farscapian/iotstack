@@ -1,5 +1,5 @@
 # Plain (non-blueprint) counterpart to
-# automations/blueprints/activity_to_matrixdisplay.yaml.
+# home-assistant/automations/blueprints/activity_to_matrixdisplay.yaml.
 #
 # Same logic, no inputs: replace the two placeholders below and paste the
 # automation into your automations.yaml (or a packages/ file). Use this

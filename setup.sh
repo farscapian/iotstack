@@ -388,8 +388,8 @@ if [[ ${#MISSING_DEPS[@]} -gt 0 ]]; then
       websocat)
         # required for Home Assistant device/area registry queries
         if confirm_install "Install websocat (Home Assistant device/area registry queries)?"; then
-          # shellcheck source=scripts/ensure-websocat.sh
-          source "${SCRIPT_DIR}/scripts/ensure-websocat.sh"
+          # shellcheck source=home-assistant/ensure-websocat.sh
+          source "${SCRIPT_DIR}/home-assistant/ensure-websocat.sh"
           ensure_websocat || warn "Failed to install websocat"
         else
           dim "Skipping websocat -- https://github.com/vi/websocat/releases"

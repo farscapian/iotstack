@@ -14,8 +14,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/ensure-integration-secrets.sh
-source "${SCRIPT_DIR}/ensure-integration-secrets.sh"
+# shellcheck source=home-assistant/credentials.sh
+source "${SCRIPT_DIR}/../home-assistant/credentials.sh"
 # shellcheck source=scripts/ensure-chip-tool-storage.sh
 source "${SCRIPT_DIR}/ensure-chip-tool-storage.sh"
 # shellcheck source=scripts/ensure-chip-tool-trust-store.sh
@@ -490,7 +490,7 @@ commission_with_ha() {
     [[ -n "${window_code}" ]] || die "No commissioning window code available for Home Assistant handoff"
 
     info "Commissioning device into Home Assistant Matter fabric..."
-    python3 "${SCRIPT_DIR}/ha_websocket.py" \
+    python3 "${SCRIPT_DIR}/../home-assistant/ha_websocket.py" \
         --ha-url "${HA_URL}" \
         --ha-token "${HA_TOKEN}" \
         query \
@@ -574,7 +574,7 @@ parse_commissioning_window_discriminator() {
 fetch_thread_dataset_from_ha() {
     [[ -n "${HA_URL:-}" && -n "${HA_TOKEN:-}" ]] || return 1
 
-    python3 "${SCRIPT_DIR}/ha_websocket.py" \
+    python3 "${SCRIPT_DIR}/../home-assistant/ha_websocket.py" \
         --ha-url "$HA_URL" \
         --ha-token "$HA_TOKEN" \
         query --type otbr/info --data '{}' 2>/dev/null \

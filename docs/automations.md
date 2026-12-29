@@ -1,10 +1,10 @@
-# Home Assistant Automations (`automations/`)
+# Home Assistant Automations (`home-assistant/automations/`)
 
 Status: automations themselves are usable today (import/paste into HA
 manually); automatic application at provision time is DESIGN / NOT
 IMPLEMENTED.
 
-`automations/` at the repo root holds Home Assistant automations that are
+`home-assistant/automations/` holds Home Assistant automations that are
 generic across the fleet rather than tied to one device instance -- the
 intent is that when a role gets provisioned (see [features.md](features.md)
 "Home Assistant Integration"), a relevant automation from here gets applied
@@ -15,16 +15,16 @@ from this directory by hand via the HA UI.
 
 Two subpaths:
 
-- `automations/blueprints/` -- parameterized `automation_type: automation`
+- `home-assistant/automations/blueprints/` -- parameterized `automation_type: automation`
   blueprints. One blueprint backs many device instances (e.g. one per
   matrixdisplay), each filled in with its own inputs (target entity,
   watched domains, ...).
-- `automations/plain/` -- static automation YAML with `REPLACE_...`
+- `home-assistant/automations/plain/` -- static automation YAML with `REPLACE_...`
   placeholders, for a single fixed instance pasted directly into
   `automations.yaml` or a `packages/` file instead of managed as a
   blueprint.
 
-See `automations/README.md` for the up-to-date list of what's there.
+See `home-assistant/automations/README.md` for the up-to-date list of what's there.
 
 ## activity_to_matrixdisplay
 

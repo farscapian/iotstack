@@ -29,7 +29,7 @@ echo "$password" | pass insert -f "iotstack/default/roles/bleproxy/ota_password"
 
 **Why:** `pass insert` requires confirmation like interactive entry. Single echo fails silently (exit 1).
 
-**Applies to:** `setup.sh`, `scripts/iotstack-secrets`, `scripts/ha-websocket-query.sh`, and any script using `pass insert`.
+**Applies to:** `setup.sh`, `scripts/iotstack-secrets`, `home-assistant/ha-websocket-query.sh`, and any script using `pass insert`.
 
 ## Bootstrap API encryption (zero-trust LAN)
 

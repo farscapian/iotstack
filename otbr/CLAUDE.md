@@ -93,7 +93,8 @@ before an operational command (`vm`, `flash`, `docker`, `snap`) runs.
 
 ### Home Assistant Thread dataset check
 
-`cmd_otbr_dispatch` calls `_otbr_verify_thread_dataset_with_ha` (otbr.sh) after
+`cmd_otbr_dispatch` calls `_otbr_verify_thread_dataset_with_ha`
+(`home-assistant/otbr-dataset-check.sh`) after
 `_otbr_load_config` for `vm`, `flash`, `docker` and `snap` -- the one choke point
 before any provisioner runs. It compares the effective `THREAD_DATASET_TLV`
 against Home Assistant over the WebSocket API (`ha_websocket.py
